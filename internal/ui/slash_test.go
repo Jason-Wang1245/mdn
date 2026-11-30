@@ -109,7 +109,7 @@ func TestSlashEndToEnd(t *testing.T) {
 			if got := m.editor.Value(); got != c.want {
 				t.Errorf("got  %q\nwant %q", got, c.want)
 			}
-			if m.slash.active {
+			if m.menu.active {
 				t.Error("menu should be closed")
 			}
 		})
@@ -118,25 +118,25 @@ func TestSlashEndToEnd(t *testing.T) {
 
 func TestSlashMenuState(t *testing.T) {
 	m := typed(t, "", seq("/")...)
-	if !m.slash.active || len(m.slash.matches) != len(slashCommands) {
-		t.Fatalf("menu should open with all commands: %+v", m.slash.active)
+	if !m.menu.active || len(m.menu.matches) != len(slashCommands) {
+		t.Fatalf("menu should open with all commands: %+v", m.menu.active)
 	}
 	m = send(m, typeText("tod")...)
-	if m.slash.query != "tod" || m.slash.matches[0].name != "todo" {
-		t.Fatalf("query=%q first=%v", m.slash.query, m.slash.matches[0].name)
+	if m.menu.query != "tod" || m.menu.matches[0].name != "todo" {
+		t.Fatalf("query=%q first=%v", m.menu.query, m.menu.matches[0].name)
 	}
 	m = send(m, tea.KeyPressMsg{Code: tea.KeyBackspace}, tea.KeyPressMsg{Code: tea.KeyBackspace},
 		tea.KeyPressMsg{Code: tea.KeyBackspace})
-	if !m.slash.active || m.slash.query != "" {
+	if !m.menu.active || m.menu.query != "" {
 		t.Fatal("backspacing to the slash should keep the menu open")
 	}
 	m = send(m, tea.KeyPressMsg{Code: tea.KeyBackspace})
-	if m.slash.active {
+	if m.menu.active {
 		t.Fatal("deleting the slash should close the menu")
 	}
 	m = send(m, typeText("/")...)
 	m = send(m, ctrl('r'))
-	if m.slash.active {
+	if m.menu.active {
 		t.Fatal("read mode should close the menu")
 	}
 }

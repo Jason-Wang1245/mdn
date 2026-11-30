@@ -14,6 +14,8 @@ Built with [Bubble Tea](https://github.com/charmbracelet/bubbletea),
 - **Slash commands**: type `/` to insert headings, lists, to-dos, quotes,
   callouts, code blocks, tables, links, images, math blocks, collapsible
   sections, dividers, and date/time stamps.
+- **File mentions**: type `@` to fuzzy-find a file under the working
+  directory and insert its path, like `@docs/guide.md`.
 - **Copilot ghost text**: inline suggestions from the GitHub Copilot language
   server, accepted whole or word by word.
 - **Safe saves**: files are written atomically (temp file + rename) and keep
@@ -145,6 +147,22 @@ use `↑`/`↓` to pick a command, `enter` to apply it, and `esc` to close the m
 
 Most commands also match aliases, such as `/ul`, `/task`, `/hr` and `/today`.
 
+### File mentions
+
+Type `@` at the start of a word to search the files under the directory you
+started mdn in. Keep typing to fuzzy-filter by name or path, use `↑`/`↓` to
+pick one, and:
+
+| Key | Action |
+| --- | --- |
+| `enter` | Insert the path, e.g. `@docs/guide.md` |
+| `tab` | On a folder, open it (`@docs/`) to narrow the list; on a file, same as `enter` |
+| `esc` | Close the menu and keep the typed text |
+
+Paths are relative to the working directory. Inside a git repository the list
+comes from git, so ignored files are left out; elsewhere hidden files and
+`node_modules` are skipped.
+
 ## GitHub Copilot
 
 Suggestions need a GitHub account with Copilot access. To sign in, either
@@ -186,7 +204,7 @@ MDN_LIVE=1 go test ./internal/copilot -run TestLive
 
 ```
 main.go              CLI flags, headless login/logout, program startup
-internal/ui          Bubble Tea model: editor, preview, slash menu, ghost text
+internal/ui          Bubble Tea model: editor, preview, / and @ menus, ghost text
 internal/copilot     Copilot language-server client and server discovery
 internal/lsp         JSON-RPC / LSP connection over stdio
 internal/doc         Loading and atomic saving of the document

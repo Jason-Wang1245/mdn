@@ -181,7 +181,7 @@ func TestReplacesRestOfLine(t *testing.T) {
 func TestSlashMenuHidesGhost(t *testing.T) {
 	m, _ := newTestModel(t, "")
 	m = send(m, typeText("/")...)
-	if !m.slash.active {
+	if !m.menu.active {
 		t.Fatal("slash menu should be open")
 	}
 	m = suggest(m, "h1")

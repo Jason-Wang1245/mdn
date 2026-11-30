@@ -258,7 +258,7 @@ func (m *Model) requestCompletion(invoked bool) tea.Cmd {
 		}
 		return nil
 	}
-	if m.mode == modeRead || m.slash.active || m.editor.HasSelection() {
+	if m.mode == modeRead || m.menu.active || m.editor.HasSelection() {
 		return nil
 	}
 	if !invoked && m.cp.hasStat && m.cp.status.Kind == copilot.StatusError {
@@ -295,7 +295,7 @@ func (m *Model) handleCompletion(msg cpCompletionMsg) tea.Cmd {
 		}
 		return m.setStatus("Copilot: "+msg.err.Error()+hint, true)
 	}
-	if m.mode == modeRead || m.slash.active {
+	if m.mode == modeRead || m.menu.active {
 		return nil
 	}
 
@@ -335,7 +335,7 @@ func (m Model) ghostAt(row, col int) (Ghost, bool) {
 
 // ghost returns the suggestion to display at the cursor, if any.
 func (m Model) ghost() (Ghost, bool) {
-	if m.mode == modeRead || m.slash.active || m.cp.signIn != nil || m.editor.HasSelection() {
+	if m.mode == modeRead || m.menu.active || m.cp.signIn != nil || m.editor.HasSelection() {
 		return Ghost{}, false
 	}
 	return m.ghostAt(m.editor.Line(), m.editor.Column())
@@ -439,7 +439,7 @@ func (m *Model) startSignIn() tea.Cmd {
 	case c == nil:
 		return m.setStatus("Copilot is still starting…", false)
 	}
-	m.slash = slashMenu{}
+	m.menu = popupMenu{}
 	return tea.Batch(m.setStatus("Contacting GitHub…", false), func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()

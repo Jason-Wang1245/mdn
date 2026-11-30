@@ -194,40 +194,86 @@ func applyInsert(lines []string, row, col int, tmpl string, ownLines bool) ([]st
 	return out, newRow, newCol
 }
 
-// slashMenu is the state of the open "/" menu.
-type slashMenu struct {
+// popupMenu is the state of the open "/" command or "@" file menu.
+type popupMenu struct {
 	active   bool
-	row      int // line holding the "/"
-	startCol int // rune column of the "/"
+	trigger  rune // '/' or '@'
+	row      int  // line holding the trigger
+	startCol int  // rune column of the trigger
 	query    string
 	sel      int
-	matches  []slashCmd
+	matches  []slashCmd  // "/" menu
+	files    []fileEntry // "@" menu
+}
+
+// count is the number of selectable rows.
+func (p popupMenu) count() int {
+	if p.trigger == '@' {
+		return len(p.files)
+	}
+	return len(p.matches)
 }
 
 const menuRows = 8
 
+// menuRow is one rendered menu line: a title and a dimmed preview.
+type menuRow struct{ title, preview string }
+
+func (p popupMenu) rows() []menuRow {
+	out := make([]menuRow, 0, p.count())
+	if p.trigger == '@' {
+		for _, f := range p.files {
+			out = append(out, menuRow{title: f.display()})
+		}
+		return out
+	}
+	for _, c := range p.matches {
+		out = append(out, menuRow{c.title, c.preview})
+	}
+	return out
+}
+
+// truncLeft shortens s to w cells by dropping its start, so the end of a
+// long path stays visible.
+func truncLeft(s string, w int) string {
+	if lipgloss.Width(s) <= w {
+		return s
+	}
+	r := []rune(s)
+	for len(r) > 0 && lipgloss.Width("…"+string(r)) > w {
+		r = r[1:]
+	}
+	return "…" + string(r)
+}
+
 // renderMenu draws the menu box no wider than maxW and no taller than maxH.
-func renderMenu(st styles, menu slashMenu, maxW, maxH int) string {
-	inner := min(30, max(maxW-2, 12))
+// empty is shown when there are no rows.
+func renderMenu(st styles, menu popupMenu, maxW, maxH int, empty string) string {
+	width := 30
+	if menu.trigger == '@' {
+		width = 50
+	}
+	inner := min(width, max(maxW-2, 12))
 	visible := max(1, min(menuRows, maxH-2))
-	showCount := len(menu.matches) > visible && maxH-2 > 1
+	items := menu.rows()
+	showCount := len(items) > visible && maxH-2 > 1
 	var rows []string
-	if len(menu.matches) == 0 {
-		rows = append(rows, st.menuMuted.Width(inner).Render("No matching commands"))
+	if len(items) == 0 {
+		rows = append(rows, st.menuMuted.Width(inner).Render(" "+empty))
 	}
 	if showCount && visible+1 > maxH-2 {
 		visible-- // make room for the "n/total" line
 	}
-	start := max(0, min(menu.sel-visible+1, len(menu.matches)-visible))
-	end := min(start+visible, len(menu.matches))
+	start := max(0, min(menu.sel-visible+1, len(items)-visible))
+	end := min(start+visible, len(items))
 	for i := start; i < end; i++ {
-		c := menu.matches[i]
+		it := items[i]
 		style, muted := st.menuItem, st.menuMuted
 		if i == menu.sel {
 			style, muted = st.menuSel, st.menuSelMuted
 		}
-		title := c.title
-		pv := c.preview
+		title := truncLeft(it.title, inner-2)
+		pv := it.preview
 		gap := inner - 2 - lipgloss.Width(title) - lipgloss.Width(pv)
 		if gap < 1 {
 			pv, gap = "", max(inner-2-lipgloss.Width(title), 1)
@@ -235,7 +281,7 @@ func renderMenu(st styles, menu slashMenu, maxW, maxH int) string {
 		row := style.Render(" "+title+strings.Repeat(" ", gap)) + muted.Render(pv+" ")
 		rows = append(rows, lipgloss.NewStyle().MaxWidth(inner).Render(row))
 	}
-	if n := len(menu.matches); n > visible && showCount {
+	if n := len(items); n > visible && showCount {
 		rows = append(rows, st.menuMuted.Width(inner).Render(fmt.Sprintf(" %d/%d", menu.sel+1, n)))
 	}
 	return st.menuBox.Render(strings.Join(rows, "\n"))

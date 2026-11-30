@@ -44,7 +44,7 @@ func (m Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.dragging = true
-		m.slash = slashMenu{}
+		m.menu = popupMenu{}
 		m.editor.BeginSelection(m.editorCoords(mouse.X, mouse.Y))
 	case tea.MouseMotionMsg:
 		if !m.dragging {

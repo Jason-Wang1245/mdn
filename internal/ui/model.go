@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -53,6 +54,9 @@ type Options struct {
 	Send func(tea.Msg)
 	// Logger receives Copilot diagnostics; nil discards them.
 	Logger *log.Logger
+	// Root is the directory the "@" file menu lists; empty means the
+	// working directory.
+	Root string
 }
 
 // Model is the root Bubble Tea model.
@@ -84,7 +88,8 @@ type Model struct {
 	renderedW    int
 	renderedDark bool
 
-	slash slashMenu
+	menu  popupMenu
+	files fileIndex
 	cp    copilotState
 	now   func() time.Time
 }
@@ -122,6 +127,10 @@ func New(path string, opts Options) (Model, error) {
 		keys:    defaultKeys(),
 		dark:    true,
 		now:     time.Now,
+	}
+	m.files.root = opts.Root
+	if m.files.root == "" {
+		m.files.root, _ = os.Getwd()
 	}
 	m.applyTheme()
 	return m, nil
@@ -201,7 +210,7 @@ func (m *Model) setMode(md mode) {
 		m.lastSoloMode = md
 	}
 	if md == modeRead {
-		m.slash = slashMenu{}
+		m.menu = popupMenu{}
 		m.clearGhosts()
 		m.cancelCompletion()
 	}
@@ -245,6 +254,15 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 
+	case fileScanMsg:
+		if msg.seq == m.files.seq {
+			m.files.entries, m.files.loaded, m.files.loading = msg.entries, true, false
+			if m.menu.active && m.menu.trigger == '@' {
+				m.refilter(true)
+			}
+		}
+		return m, nil
+
 	case renderTickMsg:
 		if msg.seq == m.renderSeq {
 			m.refreshPreview(false)
@@ -252,14 +270,14 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case tea.MouseWheelMsg:
-		m.slash = slashMenu{}
+		m.menu = popupMenu{}
 		return m.handleWheel(msg)
 
 	case tea.MouseClickMsg, tea.MouseMotionMsg, tea.MouseReleaseMsg:
 		return m.handleMouse(msg.(tea.MouseMsg))
 
 	case tea.PasteMsg:
-		m.slash = slashMenu{}
+		m.menu = popupMenu{}
 		if m.mode == modeRead {
 			return m, nil
 		}
@@ -340,7 +358,7 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch {
 	case key.Matches(msg, m.keys.Quit):
 		if m.doc.Dirty(m.editor.Value()) {
-			m.slash = slashMenu{}
+			m.menu = popupMenu{}
 			m.prompt = promptConfirmQuit
 			return m, nil
 		}
@@ -374,26 +392,29 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, cmd
 	}
 
-	if m.slash.active {
+	if m.menu.active {
 		switch msg.String() {
 		case "up", "ctrl+p":
-			if n := len(m.slash.matches); n > 0 {
-				m.slash.sel = (m.slash.sel - 1 + n) % n
+			if n := m.menu.count(); n > 0 {
+				m.menu.sel = (m.menu.sel - 1 + n) % n
 			}
 			return m, nil
 		case "down", "ctrl+n":
-			if n := len(m.slash.matches); n > 0 {
-				m.slash.sel = (m.slash.sel + 1) % n
+			if n := m.menu.count(); n > 0 {
+				m.menu.sel = (m.menu.sel + 1) % n
 			}
 			return m, nil
 		case "esc":
-			m.slash = slashMenu{}
+			m.menu = popupMenu{}
 			return m, nil
 		case "enter", "tab":
-			if len(m.slash.matches) > 0 {
+			if m.menu.count() > 0 {
+				if m.menu.trigger == '@' {
+					return m, m.applyFile(msg.String() == "tab")
+				}
 				return m, m.applySlash()
 			}
-			m.slash = slashMenu{} // no match: behave normally
+			m.menu = popupMenu{} // no match: behave normally
 		}
 	}
 
@@ -416,7 +437,7 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 
 	if move, ok := m.selectionMove(msg); ok {
-		m.slash = slashMenu{}
+		m.menu = popupMenu{}
 		m.selectTo(move)
 		// Moving the cursor invalidates suggestions.
 		m.clearGhosts()
@@ -429,21 +450,21 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 	switch {
 	case key.Matches(msg, m.keys.Suggest):
-		m.slash = slashMenu{}
+		m.menu = popupMenu{}
 		m.clearGhosts()
 		return m, m.requestCompletion(true)
 	case key.Matches(msg, m.keys.Copy):
 		return m, m.copySelection()
 	case key.Matches(msg, m.keys.Cut):
 		if m.editor.HasSelection() {
-			m.slash = slashMenu{}
+			m.menu = popupMenu{}
 			cmd := m.copySelection()
 			m.editor.DeleteSelection()
 			return m, tea.Batch(cmd, m.contentChanged())
 		}
 		return m, nil
 	case key.Matches(msg, m.keys.Indent):
-		m.slash = slashMenu{}
+		m.menu = popupMenu{}
 		if m.editor.HasSelection() {
 			m.editor.DeleteSelection()
 		}
@@ -463,7 +484,7 @@ func (m Model) updateEditor(msg tea.Msg) (tea.Model, tea.Cmd) {
 	row, col := m.editor.Line(), m.editor.Column()
 	var cmd tea.Cmd
 	m.editor, cmd = m.editor.Update(msg)
-	m.syncSlash(msg)
+	cmd = tea.Batch(cmd, m.syncMenu(msg))
 	if m.editor.Value() != before {
 		if m.advanceGhost(before, row, col) {
 			return m, tea.Batch(cmd, m.previewChanged())
@@ -492,42 +513,98 @@ func (m Model) currentLine() []rune {
 	return nil
 }
 
-// syncSlash opens the menu when "/" is typed at a word boundary and keeps
-// its query in step with the text after the "/".
-func (m *Model) syncSlash(msg tea.Msg) {
+// syncMenu opens the "/" or "@" menu when the trigger is typed at a word
+// boundary and keeps its query in step with the text after the trigger. It
+// returns a command that rescans files when the "@" menu opens.
+func (m *Model) syncMenu(msg tea.Msg) tea.Cmd {
 	line := m.currentLine()
 	col := m.editor.Column()
-	if !m.slash.active {
+	var cmd tea.Cmd
+	if !m.menu.active {
 		kp, ok := msg.(tea.KeyPressMsg)
-		if !ok || kp.Text != "/" || col < 1 || col > len(line) || line[col-1] != '/' {
-			return
+		if !ok || (kp.Text != "/" && kp.Text != "@") || col < 1 || col > len(line) ||
+			string(line[col-1]) != kp.Text {
+			return nil
 		}
 		if col >= 2 && line[col-2] != ' ' && line[col-2] != '\t' {
-			return
+			return nil
 		}
-		m.slash = slashMenu{active: true, row: m.editor.Line(), startCol: col - 1, query: "\x00"}
+		trigger := line[col-1]
+		m.menu = popupMenu{active: true, trigger: trigger, row: m.editor.Line(), startCol: col - 1, query: "\x00"}
+		if trigger == '@' {
+			cmd = m.startScan()
+		}
 	}
 
-	s := &m.slash
-	if m.editor.Line() != s.row || col <= s.startCol || col > len(line) || line[s.startCol] != '/' {
-		*s = slashMenu{}
-		return
+	s := &m.menu
+	if m.editor.Line() != s.row || col <= s.startCol || col > len(line) || line[s.startCol] != s.trigger {
+		*s = popupMenu{}
+		return cmd
 	}
 	q := string(line[s.startCol+1 : col])
-	if strings.ContainsAny(q, " \t/") {
-		*s = slashMenu{}
-		return
+	stop := " \t/"
+	if s.trigger == '@' {
+		stop = " \t"
+	}
+	if strings.ContainsAny(q, stop) {
+		*s = popupMenu{}
+		return cmd
 	}
 	if q != s.query {
-		s.query, s.sel = q, 0
-		s.matches = filterCommands(q)
+		s.query = q
+		m.refilter(false)
 	}
+	return cmd
+}
+
+// refilter recomputes the menu's matches for its query. keepSel holds on to
+// the selected row (for a file list that refreshed underneath the menu).
+func (m *Model) refilter(keepSel bool) {
+	s := &m.menu
+	if s.trigger == '@' {
+		var cur string
+		if keepSel && s.sel < len(s.files) {
+			cur = s.files[s.sel].path
+		}
+		s.files, s.sel = filterFiles(m.files.entries, s.query), 0
+		for i, f := range s.files {
+			if f.path == cur {
+				s.sel = i
+			}
+		}
+		return
+	}
+	s.matches, s.sel = filterCommands(s.query), 0
+}
+
+// applyFile replaces the typed "@query" with "@path" for the selected
+// entry. With descend, a selected directory ("@internal/") keeps the menu
+// open on its contents.
+func (m *Model) applyFile(descend bool) tea.Cmd {
+	s := m.menu
+	e := s.files[s.sel]
+	ins := fileMention(e)
+
+	lines := strings.Split(m.editor.Value(), "\n")
+	line := []rune(lines[s.row])
+	end := min(m.editor.Column(), len(line))
+	lines[s.row] = string(line[:s.startCol]) + ins + string(line[end:])
+	col := s.startCol + len([]rune(ins))
+	m.setValueAt(strings.Join(lines, "\n"), s.row, col)
+
+	if descend && e.dir {
+		m.menu.query = e.display()
+		m.refilter(false)
+	} else {
+		m.menu = popupMenu{}
+	}
+	return m.contentChanged()
 }
 
 // applySlash removes the typed "/query" and runs the selected command.
 func (m *Model) applySlash() tea.Cmd {
-	s := m.slash
-	m.slash = slashMenu{}
+	s := m.menu
+	m.menu = popupMenu{}
 	c := s.matches[s.sel]
 
 	lines := strings.Split(m.editor.Value(), "\n")
@@ -638,7 +715,7 @@ func (m *Model) continueList() bool {
 // ---------------------------------------------------------------- saving
 
 func (m Model) save() (tea.Model, tea.Cmd) {
-	m.slash = slashMenu{}
+	m.menu = popupMenu{}
 	if err := m.doc.Save(m.editor.Value()); err != nil {
 		m.quitAfterSave = false
 		return m, m.setStatus("Save failed: "+err.Error(), true)
@@ -670,7 +747,9 @@ func (m Model) View() tea.View {
 			lipgloss.NewStyle().Bold(true).Render("mdn — keyboard shortcuts") + "\n\n" +
 				m.help.FullHelpView(m.keys.FullHelp()) + "\n\n" +
 				m.help.Styles.FullKey.Render("/") + " " +
-				m.help.Styles.FullDesc.Render("type / for commands (/h2, /todo, /code, /table…)") + "\n\n" +
+				m.help.Styles.FullDesc.Render("type / for commands (/h2, /todo, /code, /table…)") + "\n" +
+				m.help.Styles.FullKey.Render("@") + " " +
+				m.help.Styles.FullDesc.Render("type @ to mention a file from the working directory") + "\n\n" +
 				lipgloss.NewStyle().Bold(true).Render("GitHub Copilot") + "\n\n" +
 				m.help.FullHelpView(m.keys.CopilotHelp()) + "\n\n" +
 				m.help.Styles.ShortDesc.Render("press any key to close"))
@@ -690,7 +769,7 @@ func (m Model) View() tea.View {
 	body = lipgloss.NewStyle().Height(m.bodyHeight()).MaxHeight(m.bodyHeight()).Render(body)
 
 	content := lipgloss.JoinVertical(lipgloss.Left, m.titleBar(), body, m.statusBar())
-	if m.slash.active && !m.showHelp && m.prompt == promptNone && m.mode != modeRead {
+	if m.menu.active && !m.showHelp && m.prompt == promptNone && m.mode != modeRead {
 		content = m.overlayMenu(content)
 	}
 	// Components have minimum sizes; never draw past the window.
@@ -703,7 +782,7 @@ func (m Model) View() tea.View {
 	return v
 }
 
-// overlayMenu draws the slash menu just below the "/" (or above it when
+// overlayMenu draws the popup menu just below its trigger (or above it when
 // there's no room), clamped to the editor pane.
 func (m Model) overlayMenu(content string) string {
 	cur := m.editor.Cursor()
@@ -711,13 +790,20 @@ func (m Model) overlayMenu(content string) string {
 		return content
 	}
 	edW, _ := m.paneWidths()
-	x := cur.Position.X - (m.editor.Column() - m.slash.startCol)
+	x := cur.Position.X - (m.editor.Column() - m.menu.startCol)
 	y := cur.Position.Y + 1 // below the title bar
 
 	// Rows between the title bar (row 0) and status bar (row height-1).
 	below := m.height - 1 - (y + 1)
 	above := y - 1
-	box := renderMenu(m.st, m.slash, edW, max(below, above))
+	empty := "No matching commands"
+	if m.menu.trigger == '@' {
+		empty = "No matching files"
+		if !m.files.loaded {
+			empty = "Scanning files…"
+		}
+	}
+	box := renderMenu(m.st, m.menu, edW, max(below, above), empty)
 	bw, bh := lipgloss.Width(box), lipgloss.Height(box)
 	py := y + 1
 	if bh > below && above > below {
@@ -760,9 +846,12 @@ func (m Model) statusBar() string {
 		return m.fill(m.st.statusErr.Render("Unsaved changes!"),
 			m.st.hint.Render("cmd+s save & quit · cmd+q discard · any key cancel"))
 	}
-	if m.slash.active && m.mode != modeRead {
-		return m.fill(m.st.status.Render("/"+m.slash.query),
-			m.st.hint.Render("↑↓ select · enter apply · esc close"))
+	if m.menu.active && m.mode != modeRead {
+		hint := "↑↓ select · enter apply · esc close"
+		if m.menu.trigger == '@' {
+			hint = "↑↓ select · tab open folder · enter insert · esc close"
+		}
+		return m.fill(m.st.status.Render(string(m.menu.trigger)+m.menu.query), m.st.hint.Render(hint))
 	}
 	hint = m.copilotIndicator() + hint
 	if m.status != "" {
