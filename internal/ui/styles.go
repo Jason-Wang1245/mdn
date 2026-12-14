@@ -18,6 +18,11 @@ type styles struct {
 	divider   lipgloss.Style
 	helpBox   lipgloss.Style
 
+	spaceTag  lipgloss.Style // "sandbox" label in the title bar
+	tab       lipgloss.Style // prompt section tab
+	tabActive lipgloss.Style
+	copyBtn   lipgloss.Style
+
 	ghost lipgloss.Style // Copilot suggestion text
 	cpOK  lipgloss.Style
 	cpBad lipgloss.Style
@@ -59,7 +64,13 @@ func newStyles(dark bool) styles {
 		hint:      bar.Foreground(muted).Padding(0, 1),
 		divider:   lipgloss.NewStyle().Foreground(muted),
 		helpBox: lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).
-			BorderForeground(accent).Padding(1, 2),
+			BorderForeground(accent).Padding(0, 2),
+
+		spaceTag:  bar.Foreground(muted).PaddingLeft(1),
+		tab:       bar.Foreground(muted),
+		tabActive: lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#FFFFFF")).Background(lipgloss.Color("#3D3366")),
+		copyBtn: lipgloss.NewStyle().Bold(true).Padding(0, 1).
+			Foreground(lipgloss.Color("#FFFFFF")).Background(lipgloss.Color("#2E9E6B")),
 
 		ghost: lipgloss.NewStyle().Foreground(muted).Italic(true),
 		cpOK:  bar.Foreground(lipgloss.Color("#2E9E6B")).Padding(0, 1),

@@ -112,7 +112,7 @@ func fileModel(t *testing.T, root, initial string) Model {
 	if err := os.WriteFile(p, []byte(initial), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	m, err := New(p, Options{Root: root})
+	m, err := New(p, Options{Root: root, PromptDir: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}

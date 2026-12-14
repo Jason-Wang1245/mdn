@@ -1,4 +1,5 @@
-// Command mdn is a single-file Markdown editor for the terminal.
+// Command mdn is a terminal editor for AI prompts, with a free-form Markdown
+// sandbox alongside.
 package main
 
 import (
@@ -25,15 +26,19 @@ func main() {
 		noCopilot  = flag.Bool("no-copilot", false, "disable GitHub Copilot suggestions")
 		login      = flag.Bool("login", false, "sign in to GitHub Copilot and exit")
 		logout     = flag.Bool("logout", false, "sign out of GitHub Copilot and exit")
+		sandbox    = flag.Bool("sandbox", false, "open the sandbox note instead of the prompt editor")
 	)
 	flag.Usage = func() {
 		fmt.Fprintf(os.Stderr, `usage: mdn [flags] [file.md]
        mdn --login | --logout
 
-With no file, mdn edits its global notes file (override with $%s).
+With no file, mdn opens the prompt editor, whose sections are kept in its
+global prompt directory (override with $%s). With a file, or with
+--sandbox, it opens the sandbox: a free-form note, by default mdn's global
+notes file (override with $%s). cmd+t switches between the two.
 
 Flags:
-`, doc.EnvFile)
+`, doc.EnvPromptDir, doc.EnvFile)
 		flag.PrintDefaults()
 	}
 	flag.Parse()
@@ -67,7 +72,11 @@ Flags:
 	}
 
 	var p *tea.Program
-	opts := ui.Options{Logger: logger, Send: func(msg tea.Msg) { p.Send(msg) }}
+	opts := ui.Options{
+		Logger:        logger,
+		Send:          func(msg tea.Msg) { p.Send(msg) },
+		StartInPrompt: flag.NArg() == 0 && !*sandbox,
+	}
 	if !*noCopilot {
 		opts.StartCopilot = start
 	}

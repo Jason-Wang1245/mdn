@@ -72,7 +72,7 @@ func (m Model) copilotEnabled() bool { return m.opts.StartCopilot != nil }
 
 // docURI is the URI reported for the buffer.
 func (m Model) docURI() string {
-	return copilot.FileURI(m.doc.Path)
+	return copilot.FileURI(m.curDoc().Path)
 }
 
 // startCopilot launches the language server in the background.
@@ -81,7 +81,7 @@ func (m Model) startCopilot() tea.Cmd {
 		return nil
 	}
 	start, send, logger := m.opts.StartCopilot, m.opts.Send, m.opts.Logger
-	root := filepath.Dir(m.doc.Path)
+	root := filepath.Dir(m.curDoc().Path)
 	if abs, err := filepath.Abs(root); err == nil {
 		root = abs
 	}
@@ -195,6 +195,25 @@ func (m *Model) syncCopilot() {
 		m.logf("didChange: %v", err)
 	}
 	m.cp.synced = cur
+}
+
+// reopenCopilot tells the server the editor now shows another document:
+// it closes the old one and opens the active buffer.
+func (m *Model) reopenCopilot() {
+	c := m.cp.client
+	if c == nil {
+		return
+	}
+	if err := c.DidClose(m.cp.uri); err != nil {
+		m.logf("didClose: %v", err)
+	}
+	// Versions keep rising, so replies for the old document look stale.
+	m.cp.version++
+	m.cp.uri = m.docURI()
+	m.cp.synced = m.editor.Value()
+	if err := c.DidOpen(m.cp.uri, languageID, m.cp.version, m.cp.synced); err != nil {
+		m.logf("didOpen: %v", err)
+	}
 }
 
 // advanceGhost handles typing that matches the suggestion: if the edit from

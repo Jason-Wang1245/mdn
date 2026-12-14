@@ -1,8 +1,10 @@
 # mdn
 
-A single-file Markdown editor for the terminal, with a live rendered preview,
-a `/` command menu for inserting blocks, and optional GitHub Copilot
-suggestions as ghost text.
+A terminal editor for AI prompts. Write a prompt in four sections (task,
+context, rules and output), hop between them with one key, and copy the
+assembled prompt with another. A free-form Markdown sandbox sits alongside
+it, with a live rendered preview, a `/` command menu for inserting blocks,
+and optional GitHub Copilot suggestions as ghost text.
 
 Built with [Bubble Tea](https://github.com/charmbracelet/bubbletea),
 [Lip Gloss](https://github.com/charmbracelet/lipgloss) and
@@ -10,6 +12,12 @@ Built with [Bubble Tea](https://github.com/charmbracelet/bubbletea),
 
 ## Features
 
+- **Prompt editor**: a structured prompt in four sections, **Task**,
+  **Context**, **Rules** and **Output**, each shown as a tab. Switch with
+  `shift+tab`, `F1`…`F4` or `cmd+1`…`cmd+4`, or click a tab. Press `cmd+y` (or click
+  **⧉ copy prompt**) to copy the whole prompt to the clipboard.
+- **Sandbox**: a free-form Markdown note, as before. `cmd+t` switches between
+  the sandbox and the prompt editor; each keeps its own files.
 - **Three views**: edit, read (rendered Markdown), and side-by-side split.
 - **Slash commands**: type `/` to insert headings, lists, to-dos, quotes,
   callouts, code blocks, tables, links, images, math blocks, collapsible
@@ -50,28 +58,60 @@ GOOS=linux GOARCH=amd64 go build -o mdn-linux .   # or GOARCH=arm64
 ## Usage
 
 ```sh
-mdn todo.md         # edit todo.md (created on first save)
-mdn                 # edit mdn's global notes file
+mdn                 # open the prompt editor
+mdn --sandbox       # open the sandbox (mdn's global notes file)
+mdn todo.md         # open the sandbox on todo.md (created on first save)
 mdn --no-copilot    # run without Copilot
 ```
 
-mdn edits one file at a time. When you don't name a file, it uses a single
-global notes file that it keeps for you, at `notes.md` inside `mdn` in your
-user config directory:
+mdn has two modes, and `cmd+t` switches between them at any time:
 
-| OS | Global file |
-| --- | --- |
-| macOS | `~/Library/Application Support/mdn/notes.md` |
-| Linux | `$XDG_CONFIG_HOME/mdn/notes.md` (default `~/.config/mdn/notes.md`) |
-| Windows | `%AppData%\mdn\notes.md` |
+- **Prompt editor**: the prompt's four sections. mdn starts here when you
+  don't name a file.
+- **Sandbox**: a single free-form Markdown file: the one you name, or else
+  the global notes file.
 
-Set `$MDN_FILE` to use a different global file. Missing directories are
-created on first save.
+The two keep separate global storage, under `mdn` in your user config
+directory. Each prompt section is its own Markdown file in `prompt/`
+(`task.md`, `context.md`, `rules.md`, `output.md`):
+
+| OS | Sandbox notes | Prompt sections |
+| --- | --- | --- |
+| macOS | `~/Library/Application Support/mdn/notes.md` | `~/Library/Application Support/mdn/prompt/` |
+| Linux | `$XDG_CONFIG_HOME/mdn/notes.md` (default `~/.config/mdn/notes.md`) | `$XDG_CONFIG_HOME/mdn/prompt/` |
+| Windows | `%AppData%\mdn\notes.md` | `%AppData%\mdn\prompt\` |
+
+Set `$MDN_FILE` to use a different notes file, and `$MDN_PROMPT_DIR` to use
+a different prompt directory. Missing directories are created on first save.
+
+`cmd+s` saves the file you are editing plus anything else with unsaved
+changes, in either mode, and quitting asks first if anything is unsaved.
+
+### The copied prompt
+
+`cmd+y` copies the sections as one Markdown document, each under a `##`
+heading. Empty sections are left out:
+
+```markdown
+## Task
+
+Summarise the attached report for the leadership team.
+
+## Rules
+
+- Keep it under 200 words.
+- No jargon.
+```
+
+The prompt editor's read view (`cmd+r`) shows the whole prompt as it will be
+copied; split view (`cmd+\`) previews the section you are editing. In the
+sandbox, `cmd+y` copies the whole note.
 
 ### Flags
 
 | Flag | Description |
 | --- | --- |
+| `--sandbox` | Open the sandbox instead of the prompt editor. |
 | `--server PATH` | Path to `copilot-language-server` (a binary or `language-server.js`). Overrides `$COPILOT_LANGUAGE_SERVER`. |
 | `--log PATH` | Copilot log file (default: `$TMPDIR/mdn.log`). |
 | `--no-copilot` | Disable GitHub Copilot suggestions. |
@@ -93,10 +133,26 @@ start / end, because many terminals send them for `home` / `end`.
 | --- | --- |
 | `cmd+s` | Save |
 | `cmd+q` | Quit |
-| `cmd+g` / `F1` | Toggle help |
+| `cmd+g` | Toggle help |
 | `cmd+r` | Toggle edit / read view (`cmd+e` also works) |
 | `cmd+\` | Toggle split view |
+| `cmd+t` | Switch between the sandbox and the prompt editor |
 | `pgup` / `pgdn` | Scroll |
+
+### Prompt editor
+
+| Key | Action |
+| --- | --- |
+| `shift+tab` | Next section (Task → Context → Rules → Output → Task) |
+| `F1` … `F4` | Go to Task / Context / Rules / Output (from the sandbox too) |
+| `cmd+1` … `cmd+4` | Same as `F1` … `F4` |
+| `cmd+y` | Copy the whole prompt (in the sandbox, the whole note) |
+| Click a tab / **⧉ copy prompt** | Go to that section / copy the prompt |
+
+Many terminals keep `cmd+t` (new tab) and `cmd+1` … `cmd+9` (go to tab) for
+themselves, even ones that pass other Cmd keys through. There, use `ctrl+t`,
+and `F1` … `F4`, `alt+1` … `alt+4` (on macOS, set Option to act as Meta) or, in terminals
+that speak the kitty keyboard protocol, `ctrl+1` … `ctrl+4`.
 
 ### Editing
 
@@ -204,9 +260,9 @@ MDN_LIVE=1 go test ./internal/copilot -run TestLive
 
 ```
 main.go              CLI flags, headless login/logout, program startup
-internal/ui          Bubble Tea model: editor, preview, / and @ menus, ghost text
+internal/ui          Bubble Tea model: editor, prompt sections, preview, / and @ menus, ghost text
 internal/copilot     Copilot language-server client and server discovery
 internal/lsp         JSON-RPC / LSP connection over stdio
-internal/doc         Loading and atomic saving of the document
+internal/doc         Loading and atomic saving of documents, default storage paths
 internal/textpos     Rune column / byte offset / LSP UTF-16 position conversions
 ```

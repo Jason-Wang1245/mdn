@@ -57,18 +57,27 @@ type Options struct {
 	// Root is the directory the "@" file menu lists; empty means the
 	// working directory.
 	Root string
+	// PromptDir holds the prompt editor's section files; empty means
+	// doc.DefaultPromptDir.
+	PromptDir string
+	// StartInPrompt opens the prompt editor instead of the sandbox.
+	StartInPrompt bool
 }
 
 // Model is the root Bubble Tea model.
 type Model struct {
 	opts    Options
-	doc     *doc.Doc
 	editor  textarea.Model
 	preview viewport.Model
 	help    help.Model
 	keys    keyMap
 	st      styles
 	rend    renderer
+
+	space   space                 // sandbox or prompt
+	sandbox buffer                // the free-form note
+	parts   [len(sections)]buffer // the prompt's sections
+	section int                   // the prompt section shown
 
 	dark          bool
 	mode          mode
@@ -100,6 +109,16 @@ func New(path string, opts Options) (Model, error) {
 	if err != nil {
 		return Model{}, err
 	}
+	promptDir := opts.PromptDir
+	if promptDir == "" {
+		if promptDir, err = doc.DefaultPromptDir(); err != nil {
+			return Model{}, err
+		}
+	}
+	parts, err := loadPrompt(promptDir)
+	if err != nil {
+		return Model{}, err
+	}
 
 	ed := textarea.New()
 	ed.KeyMap = editorKeys()
@@ -110,17 +129,15 @@ func New(path string, opts Options) (Model, error) {
 	// the line-number gutter; 999 gives a stable 3-digit gutter.
 	ed.MaxHeight = 999
 	ed.MaxWidth = 0
-	ed.Placeholder = "Start writing…"
 	// Use the terminal's cursor so it sits in front of Copilot ghost text
 	// instead of covering it.
 	ed.SetVirtualCursor(false)
-	ed.SetValue(content)
-	ed.MoveToBegin()
 	ed.Focus()
 
 	m := Model{
 		opts:    opts,
-		doc:     d,
+		sandbox: buffer{doc: d, value: content, placeholder: sandboxPlaceholder},
+		parts:   parts,
 		editor:  ed,
 		preview: viewport.New(),
 		help:    help.New(),
@@ -132,6 +149,13 @@ func New(path string, opts Options) (Model, error) {
 	if m.files.root == "" {
 		m.files.root, _ = os.Getwd()
 	}
+	if opts.StartInPrompt {
+		m.space = spacePrompt
+	}
+	b := m.buf()
+	m.editor.Placeholder = b.placeholder
+	m.editor.SetValue(b.value)
+	m.editor.MoveToBegin()
 	m.applyTheme()
 	return m, nil
 }
@@ -180,7 +204,7 @@ func (m *Model) refreshPreview(force bool) {
 		return
 	}
 	_, w := m.paneWidths()
-	src := m.editor.Value()
+	src := m.previewSource()
 	if !force && src == m.renderedText && w == m.renderedW && m.dark == m.renderedDark {
 		return
 	}
@@ -357,7 +381,7 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 	switch {
 	case key.Matches(msg, m.keys.Quit):
-		if m.doc.Dirty(m.editor.Value()) {
+		if m.dirty() {
 			m.menu = popupMenu{}
 			m.prompt = promptConfirmQuit
 			return m, nil
@@ -384,6 +408,22 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.setMode(modeSplit)
 		}
 		return m, nil
+	case key.Matches(msg, m.keys.ToggleSpace):
+		m.toggleSpace()
+		return m, nil
+	case key.Matches(msg, m.keys.CopyAll):
+		return m, m.copyAll()
+	case key.Matches(msg, m.keys.NextSection):
+		if m.space == spacePrompt {
+			m.nextSection()
+		}
+		return m, nil
+	}
+	for i, k := range m.keys.Sections {
+		if key.Matches(msg, k) {
+			m.switchTo(spacePrompt, i)
+			return m, nil
+		}
 	}
 
 	if m.mode == modeRead {
@@ -714,16 +754,40 @@ func (m *Model) continueList() bool {
 
 // ---------------------------------------------------------------- saving
 
+// save writes the current buffer, and every other buffer with unsaved
+// changes, in both spaces.
 func (m Model) save() (tea.Model, tea.Cmd) {
 	m.menu = popupMenu{}
-	if err := m.doc.Save(m.editor.Value()); err != nil {
-		m.quitAfterSave = false
-		return m, m.setStatus("Save failed: "+err.Error(), true)
+	var sandbox, prompt bool
+	for _, b := range m.buffers() {
+		text := m.textOf(b)
+		if b != m.buf() && !b.doc.Dirty(text) {
+			continue
+		}
+		if err := b.doc.Save(text); err != nil {
+			m.quitAfterSave = false
+			return m, m.setStatus("Save failed: "+err.Error(), true)
+		}
+		if b == &m.sandbox {
+			sandbox = true
+		} else {
+			prompt = true
+		}
 	}
 	if m.quitAfterSave {
 		return m, tea.Quit
 	}
-	return m, m.setStatus("Saved "+m.doc.Path, false)
+	var saved []string
+	if sandbox {
+		saved = append(saved, m.sandbox.doc.Path)
+	}
+	if prompt {
+		saved = append(saved, "prompt ("+filepath.Dir(m.parts[0].doc.Path)+")")
+	}
+	if m.space == spacePrompt && len(saved) == 2 {
+		saved[0], saved[1] = saved[1], saved[0]
+	}
+	return m, m.setStatus("Saved "+strings.Join(saved, " and "), false)
 }
 
 // ---------------------------------------------------------------- view
@@ -732,7 +796,10 @@ func (m Model) View() tea.View {
 	v := tea.NewView("")
 	v.AltScreen = true
 	v.MouseMode = tea.MouseModeCellMotion
-	v.WindowTitle = m.doc.Name() + " — mdn"
+	v.WindowTitle = m.curDoc().Name() + " — mdn"
+	if m.space == spacePrompt {
+		v.WindowTitle = "prompt — mdn"
+	}
 	if m.width == 0 {
 		return v
 	}
@@ -750,8 +817,10 @@ func (m Model) View() tea.View {
 				m.help.Styles.FullDesc.Render("type / for commands (/h2, /todo, /code, /table…)") + "\n" +
 				m.help.Styles.FullKey.Render("@") + " " +
 				m.help.Styles.FullDesc.Render("type @ to mention a file from the working directory") + "\n\n" +
-				lipgloss.NewStyle().Bold(true).Render("GitHub Copilot") + "\n\n" +
-				m.help.FullHelpView(m.keys.CopilotHelp()) + "\n\n" +
+				lipgloss.NewStyle().Bold(true).Render("Prompt editor") + "\n" +
+				m.help.FullHelpView(m.keys.PromptHelp()) + "\n\n" +
+				lipgloss.NewStyle().Bold(true).Render("GitHub Copilot") + "\n" +
+				m.help.FullHelpView(m.keys.CopilotHelp()) + "\n" +
 				m.help.Styles.ShortDesc.Render("press any key to close"))
 		body = lipgloss.Place(m.width, m.bodyHeight(), lipgloss.Center, lipgloss.Center, box)
 	case m.mode == modeEdit:
@@ -827,18 +896,6 @@ func (m Model) fill(left, right string) string {
 	return lipgloss.NewStyle().MaxWidth(m.width).Render(line)
 }
 
-func (m Model) titleBar() string {
-	left := m.st.badge[m.mode].Render(m.mode.String()) + m.st.title.Render(m.doc.Name())
-	if m.doc.Dirty(m.editor.Value()) {
-		left += m.st.dirty.Render("● ")
-	}
-	right := ""
-	if dir := filepath.Dir(m.doc.Path); dir != "." {
-		right = m.st.status.Render(dir)
-	}
-	return m.fill(left, right)
-}
-
 func (m Model) statusBar() string {
 	hint := m.st.hint.Render("cmd+g help")
 	switch m.prompt {
@@ -853,13 +910,25 @@ func (m Model) statusBar() string {
 		}
 		return m.fill(m.st.status.Render(string(m.menu.trigger)+m.menu.query), m.st.hint.Render(hint))
 	}
-	hint = m.copilotIndicator() + hint
+	// The longer hint names the prompt keys; it gives way to the short one
+	// when the line is full.
+	long := m.st.hint.Render("cmd+t prompt · cmd+g help")
+	if m.space == spacePrompt {
+		long = m.st.hint.Render("⇧tab next · cmd+y copy · cmd+g help")
+	}
+	cp := m.copilotIndicator()
+	withHint := func(left string) string {
+		if lipgloss.Width(left)+lipgloss.Width(cp+long) <= m.width {
+			return m.fill(left, cp+long)
+		}
+		return m.fill(left, cp+hint)
+	}
 	if m.status != "" {
 		st := m.st.statusMsg
 		if m.statusErr {
 			st = m.st.statusErr
 		}
-		return m.fill(st.Render(m.status), hint)
+		return withHint(st.Render(m.status))
 	}
 
 	var info string
@@ -870,5 +939,10 @@ func (m Model) statusBar() string {
 	}
 	words := len(strings.Fields(m.editor.Value()))
 	info += fmt.Sprintf(" · %d words", words)
-	return m.fill(m.st.status.Render(info), hint)
+	if m.space == spacePrompt && m.mode != modeRead {
+		info += fmt.Sprintf(" (%d total)", len(strings.Fields(m.promptText())))
+	} else if m.space == spacePrompt {
+		info = fmt.Sprintf("%3.0f%% · %d words", m.preview.ScrollPercent()*100, len(strings.Fields(m.promptText())))
+	}
+	return withHint(m.st.status.Render(info))
 }

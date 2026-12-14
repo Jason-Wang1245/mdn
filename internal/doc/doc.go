@@ -26,6 +26,23 @@ func DefaultPath() (string, error) {
 	return filepath.Join(dir, "mdn", "notes.md"), nil
 }
 
+// EnvPromptDir overrides the directory that holds the prompt's sections.
+const EnvPromptDir = "MDN_PROMPT_DIR"
+
+// DefaultPromptDir is where the prompt editor keeps its sections, one file
+// each: $MDN_PROMPT_DIR if set, otherwise prompt/ next to the global notes
+// file. It is separate from the sandbox's notes file.
+func DefaultPromptDir() (string, error) {
+	if p := os.Getenv(EnvPromptDir); p != "" {
+		return p, nil
+	}
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "mdn", "prompt"), nil
+}
+
 // Doc is a single document on disk.
 type Doc struct {
 	Path  string

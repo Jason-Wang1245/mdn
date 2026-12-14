@@ -1,6 +1,9 @@
 package ui
 
 import (
+	"fmt"
+	"strconv"
+
 	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/textarea"
 )
@@ -16,6 +19,13 @@ type keyMap struct {
 	Paste      key.Binding
 	SelectAll  key.Binding
 	Indent     key.Binding
+
+	// Prompt editor
+	ToggleSpace key.Binding
+	NextSection key.Binding
+	Sections    [len(sections)]key.Binding
+	SectionHelp key.Binding // help entry standing for Sections
+	CopyAll     key.Binding
 
 	// Extend the selection to the line / document start and end.
 	SelectLineStart key.Binding
@@ -56,13 +66,19 @@ func defaultKeys() keyMap {
 		ToggleRead: cmd("r", "edit/read", "super+e"),
 		Split:      cmd("\\", "split view"),
 		Quit:       cmd("q", "quit"),
-		Help:       cmd("g", "help", "f1"),
+		Help:       cmd("g", "help"),
 		Copy:       cmd("c", "copy"),
 		Cut:        cmd("x", "cut"),
 		Paste:      cmd("v", "paste"),
 		SelectAll:  cmdOr("a", "o", "select all"),
 		Indent:     key.NewBinding(key.WithKeys("tab"), key.WithHelp("tab", "indent")),
 		Scroll:     key.NewBinding(key.WithKeys("pgup", "pgdown"), key.WithHelp("pgup/pgdn", "scroll")),
+
+		ToggleSpace: cmd("t", "sandbox / prompt"),
+		NextSection: key.NewBinding(key.WithKeys("shift+tab"), key.WithHelp("shift+tab", "next section")),
+		Sections:    sectionKeys(),
+		SectionHelp: key.NewBinding(key.WithKeys("super+1"), key.WithHelp(fmt.Sprintf("f1…f%d", len(sections)), "go to section")),
+		CopyAll:     cmd("y", "copy whole prompt"),
 
 		// Shift plus the line/document navigation keys of editorKeys. On a
 		// Mac keyboard shift+home/end is fn+shift+←/→.
@@ -81,6 +97,17 @@ func defaultKeys() keyMap {
 	}
 }
 
+// sectionKeys binds FN and cmd+N (alt+N where the terminal keeps Cmd) to
+// prompt section N. Ctrl+digit is listed too, for terminals that report it.
+func sectionKeys() [len(sections)]key.Binding {
+	var ks [len(sections)]key.Binding
+	for i := range ks {
+		n := strconv.Itoa(i + 1)
+		ks[i] = key.NewBinding(key.WithKeys("f"+n, "super+"+n, "alt+"+n, "ctrl+"+n))
+	}
+	return ks
+}
+
 func (k keyMap) ShortHelp() []key.Binding {
 	return []key.Binding{k.Save, k.ToggleRead, k.Split, k.Help, k.Quit}
 }
@@ -91,6 +118,14 @@ func (k keyMap) FullHelp() [][]key.Binding {
 		{k.ToggleRead, k.Split, k.Scroll},
 		{k.Copy, k.Cut, k.Paste, k.SelectAll, k.SelectLineStart},
 		{k.Indent},
+	}
+}
+
+// PromptHelp lists the prompt editor keys.
+func (k keyMap) PromptHelp() [][]key.Binding {
+	return [][]key.Binding{
+		{k.ToggleSpace, k.CopyAll},
+		{k.NextSection, k.SectionHelp},
 	}
 }
 

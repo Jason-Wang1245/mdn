@@ -19,7 +19,7 @@ func newTestModel(t *testing.T, content string) (Model, string) {
 			t.Fatal(err)
 		}
 	}
-	m, err := New(p, Options{})
+	m, err := New(p, Options{PromptDir: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}

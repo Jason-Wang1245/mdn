@@ -40,6 +40,10 @@ func (m Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	mouse := msg.Mouse()
 	switch msg.(type) {
 	case tea.MouseClickMsg:
+		if mouse.Button == tea.MouseLeft && mouse.Y == 0 && !m.showHelp &&
+			m.prompt == promptNone && m.cp.signIn == nil {
+			return m.clickTitle(mouse.X)
+		}
 		if mouse.Button != tea.MouseLeft || !m.mouseSelectable() || !m.inEditor(mouse.X, mouse.Y) {
 			return m, nil
 		}
