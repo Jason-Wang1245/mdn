@@ -194,3 +194,86 @@ func TestPromptViewFitsWindow(t *testing.T) {
 		}
 	}
 }
+
+func TestClearAllPromptLeavesSandbox(t *testing.T) {
+	m, notes, dir := newPromptModel(t, map[string]string{"task.md": "task", "rules.md": "rules"})
+	m = send(m, cmdKey('t'))
+	m = send(m, typeText("scratch")...)
+	m = send(m, cmdKey('t'), altDigit('2'))
+	m = send(m, typeText("ctx")...)
+
+	// The first press asks; any other key cancels.
+	m = send(m, cmdKey('k'))
+	if m.prompt != promptConfirmClear || !strings.Contains(plain(m), "Clear the whole prompt?") {
+		t.Fatalf("expected clear confirmation, prompt=%v", m.prompt)
+	}
+	m = send(m, tea.KeyPressMsg{Code: tea.KeyEscape})
+	if m.prompt != promptNone || m.editor.Value() != "ctx" {
+		t.Fatalf("esc should cancel: prompt=%v value=%q", m.prompt, m.editor.Value())
+	}
+
+	// Confirming (here with the ctrl+j fallback) empties every section.
+	m = send(m, ctrl('j'), ctrl('j'))
+	for i := range sections {
+		if got := m.textOf(&m.parts[i]); got != "" {
+			t.Fatalf("section %d not cleared: %q", i, got)
+		}
+	}
+	if m.editor.Value() != "" {
+		t.Fatalf("editor not cleared: %q", m.editor.Value())
+	}
+
+	// The sandbox keeps its text, and switching back to a section shows it empty.
+	m = send(m, cmdKey('t'))
+	if m.editor.Value() != "scratch" {
+		t.Fatalf("sandbox changed: %q", m.editor.Value())
+	}
+	m = send(m, altDigit('1'))
+	if m.editor.Value() != "" {
+		t.Fatalf("task section after clear: %q", m.editor.Value())
+	}
+
+	// Nothing touches disk until save.
+	if b, _ := os.ReadFile(filepath.Join(dir, "task.md")); string(b) != "task" {
+		t.Fatalf("task.md changed before save: %q", b)
+	}
+	m = send(m, cmdKey('s'))
+	if b, _ := os.ReadFile(filepath.Join(dir, "rules.md")); string(b) != "" {
+		t.Fatalf("rules.md after save: %q", b)
+	}
+	if b, _ := os.ReadFile(notes); string(b) != "scratch" {
+		t.Fatalf("notes after save: %q", b)
+	}
+}
+
+func TestClearAllSandboxLeavesPrompt(t *testing.T) {
+	m, _, _ := newPromptModel(t, map[string]string{"task.md": "task"})
+	m = send(m, cmdKey('t'))
+	m = send(m, typeText("scratch")...)
+	m = send(m, cmdKey('k'))
+	if !strings.Contains(plain(m), "Clear the whole note?") {
+		t.Fatal("expected clear confirmation for the note")
+	}
+	m = send(m, cmdKey('k'))
+	if m.editor.Value() != "" || m.sandbox.value != "" {
+		t.Fatalf("sandbox not cleared: %q", m.editor.Value())
+	}
+	if got := m.textOf(&m.parts[0]); got != "task" {
+		t.Fatalf("prompt changed: %q", got)
+	}
+
+	// With nothing left, the key just says so.
+	m = send(m, cmdKey('k'))
+	if m.prompt != promptNone || !strings.Contains(m.status, "Nothing to clear") {
+		t.Fatalf("empty clear: prompt=%v status=%q", m.prompt, m.status)
+	}
+}
+
+func TestCtrlKStillDeletesToLineEnd(t *testing.T) {
+	m, _ := newTestModel(t, "keep this")
+	m = send(m, tea.KeyPressMsg{Code: tea.KeyRight}, tea.KeyPressMsg{Code: tea.KeyRight},
+		tea.KeyPressMsg{Code: tea.KeyRight}, tea.KeyPressMsg{Code: tea.KeyRight}, ctrl('k'))
+	if m.prompt != promptNone || m.editor.Value() != "keep" {
+		t.Fatalf("ctrl+k: prompt=%v value=%q", m.prompt, m.editor.Value())
+	}
+}

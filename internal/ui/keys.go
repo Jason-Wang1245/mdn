@@ -19,6 +19,7 @@ type keyMap struct {
 	Paste      key.Binding
 	SelectAll  key.Binding
 	Indent     key.Binding
+	ClearAll   key.Binding
 
 	// Prompt editor
 	ToggleSpace key.Binding
@@ -54,8 +55,8 @@ func cmd(k, desc string, extra ...string) key.Binding {
 }
 
 // cmdOr is cmd with a different Ctrl fallback, for shortcuts whose Ctrl form
-// is taken by line navigation: many terminals send Home/End as Ctrl+a/Ctrl+e,
-// so those must stay line start/end.
+// is taken: many terminals send Home/End as Ctrl+a/Ctrl+e, so those must stay
+// line start/end.
 func cmdOr(k, ctrl, desc string) key.Binding {
 	return key.NewBinding(key.WithKeys("super+"+k, "ctrl+"+ctrl), key.WithHelp("cmd+"+k, desc))
 }
@@ -73,6 +74,10 @@ func defaultKeys() keyMap {
 		SelectAll:  cmdOr("a", "o", "select all"),
 		Indent:     key.NewBinding(key.WithKeys("tab"), key.WithHelp("tab", "indent")),
 		Scroll:     key.NewBinding(key.WithKeys("pgup", "pgdown"), key.WithHelp("pgup/pgdn", "scroll")),
+
+		// Ctrl+k is the textarea's delete-to-line-end, so the fallback is
+		// Ctrl+j (terminals send Enter as CR, not ctrl+j's LF).
+		ClearAll: cmdOr("k", "j", "clear all"),
 
 		ToggleSpace: cmd("t", "sandbox / prompt"),
 		NextSection: key.NewBinding(key.WithKeys("shift+tab"), key.WithHelp("shift+tab", "next section")),
@@ -117,7 +122,7 @@ func (k keyMap) FullHelp() [][]key.Binding {
 		{k.Save, k.Quit, k.Help},
 		{k.ToggleRead, k.Split, k.Scroll},
 		{k.Copy, k.Cut, k.Paste, k.SelectAll, k.SelectLineStart},
-		{k.Indent},
+		{k.Indent, k.ClearAll},
 	}
 }
 

@@ -123,9 +123,10 @@ sandbox, `cmd+y` copies the whole note.
 Shortcuts are listed as `cmd+…`. Terminals that support the kitty keyboard
 protocol (Ghostty, kitty, WezTerm) pass Cmd through. In terminals that keep
 Cmd for themselves (Terminal.app, or iTerm2 by default), and on Linux and
-Windows, use `ctrl+…` instead. The exception is `cmd+a`, whose
-Ctrl form is `ctrl+o`: `ctrl+a` and `ctrl+e` move to the line
-start / end, because many terminals send them for `home` / `end`.
+Windows, use `ctrl+…` instead. The exceptions are `cmd+a`, whose
+Ctrl form is `ctrl+o`, because many terminals send `ctrl+a` and `ctrl+e` for
+`home` / `end`, and `cmd+k`, whose Ctrl form is `ctrl+j`, because `ctrl+k`
+deletes to the end of the line.
 
 ### General
 
@@ -161,6 +162,7 @@ that speak the kitty keyboard protocol, `ctrl+1` … `ctrl+4`.
 | Click / drag | Place the cursor / select text (drag past the top or bottom edge to scroll) |
 | `cmd+c` / `cmd+x` / `cmd+v` | Copy / cut / paste |
 | `cmd+a` / `ctrl+o` | Select all |
+| `cmd+k` / `ctrl+j` | Clear everything in the current space: all four prompt sections, or the sandbox note. Press it twice to confirm; the other space is untouched, and nothing is written until you save |
 | `tab` | Indent (or accept a Copilot suggestion) |
 | `home` / `end`, `ctrl+a` / `ctrl+e`, `cmd+←` / `cmd+→` | Line start / end |
 | `ctrl+home` / `ctrl+end`, `cmd+↑` / `cmd+↓` | Document start / end |

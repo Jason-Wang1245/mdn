@@ -40,6 +40,7 @@ type promptKind int
 const (
 	promptNone promptKind = iota
 	promptConfirmQuit
+	promptConfirmClear
 )
 
 type clearStatusMsg struct{ seq int }
@@ -362,6 +363,12 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.prompt = promptNone
 			return m, m.setStatus("Quit cancelled", false)
 		}
+	case promptConfirmClear:
+		m.prompt = promptNone
+		if key.Matches(msg, m.keys.ClearAll) {
+			return m, m.clearAll()
+		}
+		return m, m.setStatus("Clear cancelled", false)
 	}
 
 	if m.cp.signIn != nil {
@@ -413,6 +420,13 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case key.Matches(msg, m.keys.CopyAll):
 		return m, m.copyAll()
+	case key.Matches(msg, m.keys.ClearAll):
+		if m.spaceEmpty() {
+			return m, m.setStatus("Nothing to clear: the "+m.spaceName()+" is empty", false)
+		}
+		m.menu = popupMenu{}
+		m.prompt = promptConfirmClear
+		return m, nil
 	case key.Matches(msg, m.keys.NextSection):
 		if m.space == spacePrompt {
 			m.nextSection()
@@ -902,6 +916,9 @@ func (m Model) statusBar() string {
 	case promptConfirmQuit:
 		return m.fill(m.st.statusErr.Render("Unsaved changes!"),
 			m.st.hint.Render("cmd+s save & quit · cmd+q discard · any key cancel"))
+	case promptConfirmClear:
+		return m.fill(m.st.statusErr.Render("Clear the whole "+m.spaceName()+"?"),
+			m.st.hint.Render("cmd+k again to clear · any key cancel"))
 	}
 	if m.menu.active && m.mode != modeRead {
 		hint := "↑↓ select · enter apply · esc close"

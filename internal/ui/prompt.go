@@ -180,6 +180,49 @@ func (m *Model) copyAll() tea.Cmd {
 	)
 }
 
+// spaceBuffers lists the buffers of the space shown: the sandbox, or every
+// prompt section.
+func (m *Model) spaceBuffers() []*buffer {
+	if m.space == spaceSandbox {
+		return []*buffer{&m.sandbox}
+	}
+	return m.buffers()[1:]
+}
+
+// spaceName names the space shown, for status messages.
+func (m Model) spaceName() string {
+	if m.space == spacePrompt {
+		return "prompt"
+	}
+	return "note"
+}
+
+// spaceEmpty reports whether every buffer of the space shown is empty.
+func (m Model) spaceEmpty() bool {
+	for _, b := range m.spaceBuffers() {
+		if m.textOf(b) != "" {
+			return false
+		}
+	}
+	return true
+}
+
+// clearAll empties the space shown: the sandbox note, or all the prompt
+// sections. The other space is left alone. Nothing changes on disk until
+// the next save.
+func (m *Model) clearAll() tea.Cmd {
+	for _, b := range m.spaceBuffers() {
+		b.value, b.row, b.col = "", 0, 0
+	}
+	m.clearGhosts()
+	m.cancelCompletion()
+	m.editor.ClearSelection()
+	m.setValueAt("", 0, 0)
+	m.refreshPreview(true)
+	return tea.Batch(m.contentChanged(),
+		m.setStatus("Cleared the "+m.spaceName()+"; cmd+s to save", false))
+}
+
 // previewSource is the Markdown the preview shows: the current buffer, or
 // the whole assembled prompt in the prompt's read view.
 func (m Model) previewSource() string {
