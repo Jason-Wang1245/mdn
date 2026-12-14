@@ -27,6 +27,7 @@ type keyMap struct {
 	Sections    [len(sections)]key.Binding
 	SectionHelp key.Binding // help entry standing for Sections
 	CopyAll     key.Binding
+	Quad        key.Binding
 
 	// Extend the selection to the line / document start and end.
 	SelectLineStart key.Binding
@@ -84,6 +85,7 @@ func defaultKeys() keyMap {
 		Sections:    sectionKeys(),
 		SectionHelp: key.NewBinding(key.WithKeys("super+1"), key.WithHelp(fmt.Sprintf("f1…f%d", len(sections)), "go to section")),
 		CopyAll:     cmd("y", "copy whole prompt"),
+		Quad:        key.NewBinding(key.WithKeys("f5"), key.WithHelp("f5", "quad view (all sections)")),
 
 		// Shift plus the line/document navigation keys of editorKeys. On a
 		// Mac keyboard shift+home/end is fn+shift+←/→.
@@ -129,7 +131,7 @@ func (k keyMap) FullHelp() [][]key.Binding {
 // PromptHelp lists the prompt editor keys.
 func (k keyMap) PromptHelp() [][]key.Binding {
 	return [][]key.Binding{
-		{k.ToggleSpace, k.CopyAll},
+		{k.ToggleSpace, k.CopyAll, k.Quad},
 		{k.NextSection, k.SectionHelp},
 	}
 }

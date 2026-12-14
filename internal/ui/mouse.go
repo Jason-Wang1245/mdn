@@ -17,9 +17,9 @@ func (m Model) mouseSelectable() bool {
 
 // inEditor reports whether screen coordinates fall inside the editor pane.
 func (m Model) inEditor(x, y int) bool {
-	edW, _ := m.paneWidths()
-	y -= editorTop
-	return y >= 0 && y < m.editor.Height() && x >= 0 && x < edW
+	ex, ey, edW, edH := m.editorRect()
+	x, y = x-ex, y-ey
+	return y >= 0 && y < edH && x >= 0 && x < edW
 }
 
 // editorCoords converts screen coordinates to textarea-relative ones. They
@@ -27,9 +27,9 @@ func (m Model) inEditor(x, y int) bool {
 // past the top or bottom scrolls one line per motion event, not jumping to
 // the line under the pointer.
 func (m Model) editorCoords(x, y int) (int, int) {
-	edW, _ := m.paneWidths()
-	x = min(max(x, 0), edW-1)
-	y = min(max(y-editorTop, -1), m.editor.Height())
+	ex, ey, edW, edH := m.editorRect()
+	x = min(max(x-ex, 0), edW-1)
+	y = min(max(y-ey, -1), edH)
 	return x, y
 }
 
@@ -43,6 +43,12 @@ func (m Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		if mouse.Button == tea.MouseLeft && mouse.Y == 0 && !m.showHelp &&
 			m.prompt == promptNone && m.cp.signIn == nil {
 			return m.clickTitle(mouse.X)
+		}
+		// In quad view a click on another pane makes it the active one.
+		if mouse.Button == tea.MouseLeft && m.mode == modeQuad && m.mouseSelectable() {
+			if i := m.quadAt(mouse.X, mouse.Y); i >= 0 && i != m.section {
+				m.switchTo(spacePrompt, i)
+			}
 		}
 		if mouse.Button != tea.MouseLeft || !m.mouseSelectable() || !m.inEditor(mouse.X, mouse.Y) {
 			return m, nil

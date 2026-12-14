@@ -277,3 +277,102 @@ func TestCtrlKStillDeletesToLineEnd(t *testing.T) {
 		t.Fatalf("ctrl+k: prompt=%v value=%q", m.prompt, m.editor.Value())
 	}
 }
+
+var f5 = tea.KeyPressMsg{Code: tea.KeyF5}
+
+func TestQuadViewShowsAllSections(t *testing.T) {
+	m, _, _ := newPromptModel(t, map[string]string{
+		"task.md": "alpha", "context.md": "beta", "rules.md": "gamma", "output.md": "delta",
+	})
+	m = send(m, f5)
+	if m.mode != modeQuad {
+		t.Fatalf("f5: mode %v", m.mode)
+	}
+	out := plain(m)
+	for _, s := range []string{"QUAD", "F1 Task", "F2 Context", "F3 Rules", "F4 Output", "alpha", "beta", "gamma", "delta", "┼"} {
+		if !strings.Contains(out, s) {
+			t.Fatalf("quad view missing %q:\n%s", s, out)
+		}
+	}
+	// Typing goes to the active pane only; the others keep showing theirs.
+	m = send(m, tea.KeyPressMsg{Code: tea.KeyF3})
+	m = send(m, typeText("x")...)
+	if m.editor.Value() != "xgamma" || !strings.Contains(plain(m), "alpha") {
+		t.Fatalf("edit in rules pane: %q\n%s", m.editor.Value(), plain(m))
+	}
+	// The terminal cursor sits in the bottom-left pane, below its header.
+	x, y, w, h := m.quadRect(2)
+	c := m.View().Cursor
+	if c == nil || c.X != x+2 || c.Y != y+1 || w > 40 || h > 11 {
+		t.Fatalf("cursor %+v, pane %d,%d %dx%d", c, x, y, w, h)
+	}
+
+	m = send(m, f5)
+	if m.mode != modeEdit || m.section != 2 {
+		t.Fatalf("f5 again: mode %v section %d", m.mode, m.section)
+	}
+}
+
+func TestQuadClickActivatesPane(t *testing.T) {
+	m, _, _ := newPromptModel(t, map[string]string{"output.md": "hello world"})
+	m = send(m, f5)
+	x, y, _, _ := m.quadRect(3)
+	m = send(m, click(x+7, y+1), release(x+7, y+1))
+	if m.section != 3 || m.editor.Line() != 0 || m.editor.Column() != 6 {
+		t.Fatalf("click in Output pane: section %d cursor %d:%d", m.section, m.editor.Line(), m.editor.Column())
+	}
+}
+
+func TestQuadSurvivesSandboxTrip(t *testing.T) {
+	m, _, _ := newPromptModel(t, nil)
+	m = send(m, f5, cmdKey('t'))
+	if m.space != spaceSandbox || m.mode != modeEdit {
+		t.Fatalf("sandbox: space %v mode %v", m.space, m.mode)
+	}
+	m = send(m, cmdKey('t'))
+	if m.space != spacePrompt || m.mode != modeQuad {
+		t.Fatalf("back in prompt: space %v mode %v", m.space, m.mode)
+	}
+	// F5 from the sandbox opens the prompt in quad view.
+	m = send(m, f5, cmdKey('t'), f5)
+	if m.space != spacePrompt || m.mode != modeQuad {
+		t.Fatalf("f5 from sandbox: space %v mode %v", m.space, m.mode)
+	}
+}
+
+func TestQuadViewFitsWindow(t *testing.T) {
+	for _, sz := range [][2]int{{80, 24}, {121, 41}, {30, 6}, {10, 4}, {3, 2}} {
+		m, _, _ := newPromptModel(t, map[string]string{"task.md": strings.Repeat("long line of words ", 30) + "\n\tb"})
+		m = send(m, tea.WindowSizeMsg{Width: sz[0], Height: sz[1]}, f5)
+		for _, k := range []tea.Msg{nil, shiftTab, shiftTab} {
+			if k != nil {
+				m = send(m, k)
+			}
+			content := m.View().Content
+			if h := lipgloss.Height(content); h != sz[1] {
+				t.Errorf("%v section %d: height %d != %d", sz, m.section, h, sz[1])
+			}
+			if w := lipgloss.Width(content); w > sz[0] {
+				t.Errorf("%v section %d: width %d > %d", sz, m.section, w, sz[0])
+			}
+		}
+	}
+}
+
+func TestQuadButton(t *testing.T) {
+	m, _, _ := newPromptModel(t, nil)
+	line := strings.SplitN(plain(m), "\n", 2)[0]
+	i := strings.Index(line, "quad")
+	if i < 0 || i > strings.Index(line, "copy prompt") {
+		t.Fatalf("quad button should sit left of copy prompt: %q", line)
+	}
+	x := lipgloss.Width(line[:i])
+	m = send(m, click(x, 0), release(x, 0))
+	if m.mode != modeQuad {
+		t.Fatalf("click on quad button: mode %v", m.mode)
+	}
+	m = send(m, click(x, 0), release(x, 0))
+	if m.mode != modeEdit {
+		t.Fatalf("second click: mode %v", m.mode)
+	}
+}

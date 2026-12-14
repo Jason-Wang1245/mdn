@@ -441,7 +441,7 @@ func (m Model) spliceGhost(view string) string {
 	line := []rune(lineAt(m.editor.Value(), m.editor.Line()))
 	col := min(m.editor.Column(), len(line))
 	skip := ansi.StringWidth(string(line[col:min(len(line), col+g.DeleteAfter)]))
-	edW, _ := m.paneWidths()
+	_, _, edW, _ := m.editorRect()
 	return SpliceGhost(view, cur.X, cur.Y, gutter, skip, edW, g.Text,
 		func(s string) string { return m.st.ghost.Render(s) })
 }

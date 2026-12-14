@@ -108,6 +108,16 @@ func (m *Model) switchTo(sp space, sec int) {
 	}
 	b := m.buf()
 	b.value, b.row, b.col = m.editor.Value(), m.editor.Line(), m.editor.Column()
+	// Quad view belongs to the prompt: leaving it there brings it back.
+	switch {
+	case sp == spaceSandbox && m.mode == modeQuad:
+		m.mode, m.lastSoloMode, m.quadLater = modeEdit, modeEdit, true
+	case sp == spacePrompt && m.space == spaceSandbox && m.quadLater:
+		m.quadLater = false
+		if m.mode == modeEdit {
+			m.mode, m.lastSoloMode = modeQuad, modeQuad
+		}
+	}
 	m.space = sp
 	if sp == spacePrompt {
 		m.section = sec
@@ -127,7 +137,7 @@ func (m *Model) loadBuffer() {
 	m.setValueAt(b.value, b.row, b.col)
 	m.editor, _ = m.editor.Update(repositionMsg{}) // scroll the cursor into view
 	m.reopenCopilot()
-	m.refreshPreview(true)
+	m.resize() // quad panes differ in size; also refreshes the preview
 	if m.mode == modeSplit {
 		m.syncScroll()
 	}
@@ -237,13 +247,16 @@ func (m Model) previewSource() string {
 // titleTarget is a clickable span of the title bar.
 type titleTarget struct {
 	x0, x1  int // screen columns [x0, x1)
-	section int // prompt section, or copyTarget
+	section int // prompt section, or copyTarget / quadTarget
 }
 
-const copyTarget = -1
+const (
+	copyTarget = -1
+	quadTarget = -2
+)
 
 // titleParts builds the title bar's left and right halves and the clickable
-// spans in them: the section tabs and the copy button.
+// spans in them: the section tabs and the quad and copy buttons.
 func (m Model) titleParts() (left, right string, targets []titleTarget) {
 	left = m.st.badge[m.mode].Render(m.mode.String())
 	if m.space == spaceSandbox {
@@ -271,10 +284,28 @@ func (m Model) titleParts() (left, right string, targets []titleTarget) {
 		left += st.Render(label)
 		targets = append(targets, titleTarget{x, lipgloss.Width(left), i})
 	}
-	right = m.st.copyBtn.Render("⧉ copy prompt") + m.st.bar.Render(" ")
+	quad := m.st.quadBtn
+	if m.mode == modeQuad {
+		quad = m.st.quadBtnOn
+	}
+	buttons := []struct {
+		text   string
+		target int
+	}{
+		{quad.Render("⊞ quad"), quadTarget},
+		{m.st.copyBtn.Render("⧉ copy prompt"), copyTarget},
+	}
+	var spans []titleTarget
+	for _, b := range buttons {
+		x := lipgloss.Width(right)
+		right += b.text + m.st.bar.Render(" ")
+		spans = append(spans, titleTarget{x, x + lipgloss.Width(b.text), b.target})
+	}
 	if lipgloss.Width(left)+lipgloss.Width(right) <= m.width { // fill keeps it
-		x := m.width - lipgloss.Width(right)
-		targets = append(targets, titleTarget{x, x + lipgloss.Width(m.st.copyBtn.Render("⧉ copy prompt")), copyTarget})
+		off := m.width - lipgloss.Width(right)
+		for _, t := range spans {
+			targets = append(targets, titleTarget{t.x0 + off, t.x1 + off, t.section})
+		}
 	}
 	return left, right, targets
 }
@@ -291,8 +322,12 @@ func (m Model) clickTitle(x int) (tea.Model, tea.Cmd) {
 		if x < t.x0 || x >= t.x1 {
 			continue
 		}
-		if t.section == copyTarget {
+		switch t.section {
+		case copyTarget:
 			return m, m.copyAll()
+		case quadTarget:
+			m.toggleQuad()
+			return m, nil
 		}
 		m.switchTo(spacePrompt, t.section)
 		return m, nil

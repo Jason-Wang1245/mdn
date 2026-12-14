@@ -14,7 +14,8 @@ Built with [Bubble Tea](https://github.com/charmbracelet/bubbletea),
 
 - **Prompt editor**: a structured prompt in four sections, **Task**,
   **Context**, **Rules** and **Output**, each shown as a tab. Switch with
-  `shift+tab`, `F1`…`F4` or `cmd+1`…`cmd+4`, or click a tab. Press `cmd+y` (or click
+  `shift+tab`, `F1`…`F4` or `cmd+1`…`cmd+4`, or click a tab. `F5` (or the
+  **⊞ quad** button) shows all four at once in a grid. Press `cmd+y` (or click
   **⧉ copy prompt**) to copy the whole prompt to the clipboard.
 - **Sandbox**: a free-form Markdown note, as before. `cmd+t` switches between
   the sandbox and the prompt editor; each keeps its own files.
@@ -146,9 +147,17 @@ deletes to the end of the line.
 | --- | --- |
 | `shift+tab` | Next section (Task → Context → Rules → Output → Task) |
 | `F1` … `F4` | Go to Task / Context / Rules / Output (from the sandbox too) |
+| `F5` / click **⊞ quad** | Toggle quad view: all four sections at once, in a 2×2 grid |
 | `cmd+1` … `cmd+4` | Same as `F1` … `F4` |
 | `cmd+y` | Copy the whole prompt (in the sandbox, the whole note) |
 | Click a tab / **⧉ copy prompt** | Go to that section / copy the prompt |
+
+In **quad view** the sections are laid out as Task and Context on top, Rules
+and Output below. One pane is active and holds the cursor; the others show
+their text as it stands. Make another pane active with `F1` … `F4`,
+`shift+tab` or a click. `cmd+r` and `cmd+\` still switch to the read and
+split views, and quad view comes back when you return to the prompt from the
+sandbox.
 
 Many terminals keep `cmd+t` (new tab) and `cmd+1` … `cmd+9` (go to tab) for
 themselves, even ones that pass other Cmd keys through. There, use `ctrl+t`,

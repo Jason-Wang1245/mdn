@@ -18,10 +18,13 @@ type styles struct {
 	divider   lipgloss.Style
 	helpBox   lipgloss.Style
 
-	spaceTag  lipgloss.Style // "sandbox" label in the title bar
-	tab       lipgloss.Style // prompt section tab
-	tabActive lipgloss.Style
-	copyBtn   lipgloss.Style
+	spaceTag   lipgloss.Style // "sandbox" label in the title bar
+	tab        lipgloss.Style // prompt section tab
+	tabActive  lipgloss.Style
+	copyBtn    lipgloss.Style
+	quadBtn    lipgloss.Style // quad view toggle, off
+	quadBtnOn  lipgloss.Style
+	paneHeader lipgloss.Style // inactive quad pane
 
 	ghost lipgloss.Style // Copilot suggestion text
 	cpOK  lipgloss.Style
@@ -57,6 +60,7 @@ func newStyles(dark bool) styles {
 			modeEdit:  badge(accent),
 			modeRead:  badge(lipgloss.Color("#2E9E6B")),
 			modeSplit: badge(lipgloss.Color("#3D7FD9")),
+			modeQuad:  badge(lipgloss.Color("#C2410C")),
 		},
 		status:    bar.Foreground(muted).Padding(0, 1),
 		statusMsg: bar.Foreground(lipgloss.Color("#2E9E6B")).Bold(true).Padding(0, 1),
@@ -66,9 +70,14 @@ func newStyles(dark bool) styles {
 		helpBox: lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).
 			BorderForeground(accent).Padding(0, 2),
 
-		spaceTag:  bar.Foreground(muted).PaddingLeft(1),
-		tab:       bar.Foreground(muted),
-		tabActive: lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#FFFFFF")).Background(lipgloss.Color("#3D3366")),
+		spaceTag:   bar.Foreground(muted).PaddingLeft(1),
+		tab:        bar.Foreground(muted),
+		tabActive:  lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#FFFFFF")).Background(lipgloss.Color("#3D3366")),
+		paneHeader: lipgloss.NewStyle().Foreground(muted).Bold(true),
+		quadBtn: lipgloss.NewStyle().Bold(true).Padding(0, 1).
+			Foreground(fg).Background(ld(lipgloss.Color("#D4D0E2"), lipgloss.Color("#3A3550"))),
+		quadBtnOn: lipgloss.NewStyle().Bold(true).Padding(0, 1).
+			Foreground(lipgloss.Color("#FFFFFF")).Background(lipgloss.Color("#C2410C")),
 		copyBtn: lipgloss.NewStyle().Bold(true).Padding(0, 1).
 			Foreground(lipgloss.Color("#FFFFFF")).Background(lipgloss.Color("#2E9E6B")),
 

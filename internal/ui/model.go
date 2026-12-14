@@ -29,10 +29,11 @@ const (
 	modeEdit mode = iota
 	modeRead
 	modeSplit
+	modeQuad // the prompt's four sections in a grid
 )
 
 func (m mode) String() string {
-	return [...]string{"EDIT", "READ", "SPLIT"}[m]
+	return [...]string{"EDIT", "READ", "SPLIT", "QUAD"}[m]
 }
 
 type promptKind int
@@ -83,6 +84,7 @@ type Model struct {
 	dark          bool
 	mode          mode
 	lastSoloMode  mode // mode to return to when leaving split
+	quadLater     bool // left the prompt in quad view; restore it on return
 	width, height int
 	showHelp      bool
 	prompt        promptKind
@@ -189,10 +191,13 @@ func (m Model) paneWidths() (ed, pv int) {
 }
 
 func (m *Model) resize() {
-	edW, pvW := m.paneWidths()
+	_, pvW := m.paneWidths()
+	_, _, edW, edH := m.editorRect()
 	h := m.bodyHeight()
+	// Quad panes are narrow; leave the line-number gutter out.
+	m.editor.ShowLineNumbers = m.mode != modeQuad
 	m.editor.SetWidth(max(edW, 1))
-	m.editor.SetHeight(h)
+	m.editor.SetHeight(edH)
 	m.preview.SetWidth(pvW)
 	m.preview.SetHeight(h)
 	m.help.SetWidth(m.width)
@@ -201,7 +206,7 @@ func (m *Model) resize() {
 
 // refreshPreview re-renders the preview if it is visible and stale.
 func (m *Model) refreshPreview(force bool) {
-	if m.mode == modeEdit || m.width == 0 {
+	if m.mode == modeEdit || m.mode == modeQuad || m.width == 0 {
 		return
 	}
 	_, w := m.paneWidths()
@@ -231,11 +236,14 @@ func (m *Model) syncScroll() {
 }
 
 func (m *Model) setMode(md mode) {
+	if md == modeQuad && m.space != spacePrompt {
+		md = modeEdit // quad view is the prompt's alone
+	}
+	m.menu = popupMenu{} // the editor may move
 	if md != modeSplit {
 		m.lastSoloMode = md
 	}
 	if md == modeRead {
-		m.menu = popupMenu{}
 		m.clearGhosts()
 		m.cancelCompletion()
 	}
@@ -426,6 +434,9 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		m.menu = popupMenu{}
 		m.prompt = promptConfirmClear
+		return m, nil
+	case key.Matches(msg, m.keys.Quad):
+		m.toggleQuad()
 		return m, nil
 	case key.Matches(msg, m.keys.NextSection):
 		if m.space == spacePrompt {
@@ -841,6 +852,8 @@ func (m Model) View() tea.View {
 		body = editorView
 	case m.mode == modeRead:
 		body = m.preview.View()
+	case m.mode == modeQuad:
+		body = m.quadView(editorView)
 	default:
 		edW, pvW := m.paneWidths()
 		h := m.bodyHeight()
@@ -859,7 +872,9 @@ func (m Model) View() tea.View {
 	v.Content = lipgloss.NewStyle().MaxWidth(m.width).MaxHeight(m.height).Render(content)
 	if c := m.editor.Cursor(); c != nil && m.mode != modeRead && !m.showHelp &&
 		m.cp.signIn == nil {
-		c.Y++ // below the title bar
+		x, y, _, _ := m.editorRect()
+		c.X += x
+		c.Y += y
 		v.Cursor = c
 	}
 	return v
@@ -872,9 +887,9 @@ func (m Model) overlayMenu(content string) string {
 	if cur == nil {
 		return content
 	}
-	edW, _ := m.paneWidths()
-	x := cur.Position.X - (m.editor.Column() - m.menu.startCol)
-	y := cur.Position.Y + 1 // below the title bar
+	ex, ey, edW, _ := m.editorRect()
+	x := ex + cur.Position.X - (m.editor.Column() - m.menu.startCol)
+	y := ey + cur.Position.Y
 
 	// Rows between the title bar (row 0) and status bar (row height-1).
 	below := m.height - 1 - (y + 1)
@@ -892,7 +907,7 @@ func (m Model) overlayMenu(content string) string {
 	if bh > below && above > below {
 		py = max(y-bh, 1)
 	}
-	px := max(min(x, edW-bw), 0)
+	px := max(min(x, ex+edW-bw), 0)
 	return lipgloss.NewCompositor(
 		lipgloss.NewLayer(content),
 		lipgloss.NewLayer(box).X(px).Y(py).Z(1),
